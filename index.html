@@ -16,6 +16,7 @@
     <nav id="report-nav" aria-label="Dashboard sections" hidden>
       <a href="#averages">Party averages</a>
       <a href="#scorecard">D20 scorecard</a>
+      <a href="#d20-totals">D20 totals</a>
       <a href="#method">Methods</a>
     </nav>
   </div>
@@ -96,6 +97,26 @@
       </details>
     </section>
 
+    <section id="d20-totals" class="panel" aria-labelledby="totals-title">
+      <div class="section-head">
+        <div>
+          <h2 id="totals-title">D20 totals with modifiers</h2>
+          <p>How often each final D20 total came up, by player.</p>
+        </div>
+        <label id="totals-mode-label" class="metric">Count <select id="totals-mode">
+          <option value="kept">Kept results</option>
+          <option value="every">Every die</option>
+        </select></label>
+      </div>
+      <div id="totals-legend" class="legend totals-legend"></div>
+      <div id="totals-chart" class="chart"></div>
+      <p id="totals-note" class="chart-note"></p>
+      <details id="totals-details" class="details">
+        <summary>Exact counts by roll total</summary>
+        <div id="totals-table" class="table-wrap"></div>
+      </details>
+    </section>
+
     <section class="panel" aria-labelledby="bonus-title">
       <div class="section-head">
         <div>
@@ -124,7 +145,7 @@
       <details class="details">
         <summary>How rolls are counted</summary>
         <p>The dashboard groups rolls by Roll20 player account and labels each account with its most frequent roll display name. It skips accounts marked as GM. Die averages count individual faces. D20 categories come from supported D&amp;D 5e sheet labels, with initiative counted separately. Kept faces follow the sheet’s recorded advantage or disadvantage. Unclassified rolls still count in the overall averages.</p>
-        <p>The fair benchmark for kept faces accounts for each player’s mix of normal rolls, advantage and disadvantage. One-sided tests against fair dice look for low averages. Player comparisons use 25,000 two-sided permutations within the same roll mode. Holm correction accounts for multiple comparisons. The sheet bonus is the recorded inline total minus the kept face. Faces alone can’t establish success rates or story stakes.</p>
+        <p>The fair benchmark for kept faces accounts for each player’s mix of normal rolls, advantage and disadvantage. One-sided tests against fair dice look for low averages. Player comparisons use 25,000 two-sided permutations within the same roll mode. Holm correction accounts for multiple comparisons. The sheet bonus is the recorded inline total minus the kept face. The D20 totals chart uses the totals recorded in Roll20, including identifiable bonuses displayed separately by the sheet. Expressions that combine several D20s into one total are only counted when a single kept die is identifiable. Faces alone can’t establish success rates or story stakes.</p>
         <p>Exported scoreboards contain display names, aggregate rolls, and aggregate D20 results by date. You can reimport a downloaded scoreboard on this page. The next HTML import replaces the previous local scoreboard.</p>
       </details>
       <button id="clear" type="button" class="button text">Clear local data</button>

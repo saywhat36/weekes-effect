@@ -80,6 +80,63 @@ function renderScorecards() {
   }).join('');
 }
 
+function renderD20Totals() {
+  const {players}=state.data;
+  const mode=id('totals-mode').value;
+  const histograms=players.map(player=>player.d20Totals?.[mode]??{});
+  const observed=[...new Set(histograms.flatMap(histogram=>Object.keys(histogram).map(Number)))].sort((a,b)=>a-b);
+  id('totals-mode-label').hidden=!players.some(player=>player.d20Totals);
+  id('totals-details').hidden=!observed.length;
+  id('totals-legend').innerHTML='';
+  id('totals-note').textContent='';
+  if(!observed.length) {
+    id('totals-chart').innerHTML='<p class="chart-note">'+(players.some(player=>player.d20Totals)
+      ?'No D20 totals could be identified for this view.'
+      :'Reimport the Roll20 HTML to add D20 totals to this saved scoreboard.')+'</p>';
+    return;
+  }
+
+  const low=observed[0], high=observed.at(-1);
+  const values=observed.every(Number.isSafeInteger) && high-low<=42
+    ? Array.from({length:high-low+1},(_,i)=>low+i) : observed;
+  const maxCount=histograms.reduce((top,histogram)=>Math.max(top,...Object.values(histogram)),1);
+  const step=maxCount>20?Math.ceil(maxCount/20)*5:Math.ceil(maxCount/4);
+  const axis=Array.from({length:5},(_,i)=>(4-i)*step);
+  const groups=values.map(total=>`<div class="group">${histograms.map((histogram,i)=>{
+    const count=histogram[total]??0;
+    const label=escape(`${players[i].name} · Total ${total} · ${count} ${count===1?'roll':'rolls'}`);
+    return `<span class="bar" title="${label}" style="--height:${count/axis[0]*100}%;--series:${color(i)}"></span>`;
+  }).join('')}</div>`).join('');
+  id('totals-chart').innerHTML=`<p class="chart-note">Roll count</p>
+    <div class="plot-scroll"><div class="plot totals-plot" role="img"
+      aria-label="Grouped bar chart of D20 totals after modifiers. Counts for each total are in the table below."
+      style="--groups:${values.length};--bin-width:${Math.max(29,players.length*9)}px">
+      <div class="axis" aria-hidden="true">${axis.map(tick=>`<span>${number.format(tick)}</span>`).join('')}</div>
+      <div class="plot-body" aria-hidden="true">${groups}</div>
+      <div class="x-labels" aria-hidden="true">${values.map(total=>`<span>${number.format(total)}</span>`).join('')}</div>
+      <p class="chart-note totals-axis-name" aria-hidden="true">Roll total after modifiers</p>
+    </div></div>`;
+  id('totals-legend').innerHTML=players.map((player,i)=>{
+    const entries=Object.entries(histograms[i]);
+    const count=entries.reduce((n,[,frequency])=>n+frequency,0);
+    const total=entries.reduce((s,[value,frequency])=>s+Number(value)*frequency,0);
+    const caption=count?`${format(total/count)} avg · ${number.format(count)} rolls`:'No totals';
+    return `<span class="legend-item">${swatch(i)}<span>${escape(player.name)} <small>${caption}</small></span></span>`;
+  }).join('');
+  id('totals-table').innerHTML=table(['Roll total',...players.map(player=>player.name)],
+    observed.map(total=>[number.format(total),...histograms.map(histogram=>number.format(histogram[total]??0))]));
+
+  const missing=players.reduce((count,player)=>{
+    const known=Object.values(player.d20Totals?.every??{}).reduce((n,frequency)=>n+frequency,0);
+    return count+(player.dice[20]?.n??0)-known;
+  },0);
+  const note=mode==='kept'
+    ?'Counts one identifiable kept result per roll, including advantage and disadvantage.'
+    :'Counts both dice on advantage and disadvantage when Roll20 records separate totals.';
+  id('totals-note').textContent=missing
+    ?`${note} ${number.format(missing)} D20 ${missing===1?'face has':'faces have'} no individual total in this archive.`:note;
+}
+
 function renderContexts() {
   const {players}=state.data;
   id('contexts-table').innerHTML=table(['Kept D20',...players.map(player=>player.name)],
@@ -159,10 +216,12 @@ function setData(data) {
     state.tab='all';
     state.metric='kept';
     id('metric').value='kept';
+    id('totals-mode').value='kept';
     return;
   }
   renderDice();
   renderScorecards();
+  renderD20Totals();
   renderContexts();
   renderBonusAndDays();
   renderTests();
@@ -197,7 +256,7 @@ async function importFile(file) {
     const data=isSnapshot?readSnapshot(JSON.parse(text)):readSnapshot(parseArchive(text));
     setData(data);
     try { localStorage.setItem(storageKey,JSON.stringify(data)); } catch { /* Local persistence is optional. */ }
-    status(`Imported ${number.format(data.players.length)} player${data.players.length===1?'':'s'}. Both charts are up to date.`);
+    status(`Imported ${number.format(data.players.length)} player${data.players.length===1?'':'s'}. Charts are up to date.`);
   } catch (error) {
     status(error instanceof SyntaxError?'This scoreboard file is not valid JSON.':error.message,true);
   } finally {
@@ -232,6 +291,8 @@ id('metric').addEventListener('change',event=>{
   state.metric=event.target.value;
   renderScorecards();
 });
+
+id('totals-mode').addEventListener('change',renderD20Totals);
 
 id('export').addEventListener('click',()=>{
   const blob=new Blob([JSON.stringify(state.data,null,2)+'\n'],{type:'application/json'});

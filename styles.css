@@ -139,3 +139,11 @@ footer button{margin-top:7px}
 .day-cards{margin-top:19px}
 .day-cards .score-meta{margin-top:6px}
 .day-cards strong{color:var(--ink)}
+
+.totals-legend{justify-content:flex-start;margin-top:18px}
+.totals-legend small{display:block;color:var(--muted);font-size:.76rem}
+.totals-plot{--plot-height:200px;min-width:calc(42px + var(--groups)*var(--bin-width));margin-top:7px}
+.totals-plot .group{gap:2px;padding:0 2px}
+.totals-plot .bar{width:min(25%,22px);border-radius:3px 3px 0 0}
+.totals-plot .x-labels{font-weight:600;font-size:.75rem}
+.totals-axis-name{grid-column:2;text-align:center;margin:6px 0}

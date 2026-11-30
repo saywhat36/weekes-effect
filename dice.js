@@ -11,7 +11,8 @@ const aggregate = () => ({n:0, total:0});
 const counts = () => Array(20).fill(0);
 const context = () => ({raw:aggregate(), modes:Object.fromEntries(modes.map(mode => [mode,counts()])),
   bonus:aggregate(), lowBonus:aggregate()});
-const player = name => ({name, dice:{}, d20:counts(), days:{}, contexts:Object.fromEntries(contexts.map(([key])=>[key,context()]))});
+const player = name => ({name, dice:{}, d20:counts(), d20Totals:{kept:{}, every:{}}, days:{},
+  contexts:Object.fromEntries(contexts.map(([key])=>[key,context()]))});
 const add = (bucket, face) => { bucket.n++; bucket.total += face; };
 const sum = list => list.reduce((a,b)=>a+b,0);
 const faceSum = list => list.reduce((a,b,i)=>a+b*(i+1),0);
@@ -46,7 +47,7 @@ function readDice(result) {
         for(const face of node.results ?? []) {
           const value=face?.v;
           if(Number.isSafeInteger(value) && (node.sides===0 ? value===0 : value>=1 && value<=node.sides))
-            faces.push([node.sides,value]);
+            faces.push([node.sides,value,Boolean(face.d)]);
         }
       }
     }
@@ -66,38 +67,92 @@ function identifyContext(template, name) {
   return null;
 }
 
-function categorize(message, inline, tally) {
-  if (!message.rolltemplate || typeof message.content!=='string') return;
-  const fields=Object.fromEntries(Array.from(message.content.matchAll(/\{\{([a-z0-9]+)=(.*?)\}\}(?=\s*(?:\{\{|ammo=|charname=|$))/gs), match=>[match[1],match[2]]));
-  const key=identifyContext(message.rolltemplate,fields.rname);
-  if (!key) return;
-  const linked=['r1','r2'].flatMap(field=>{
-    const id=fields[field]?.match(/^\$\[\[(\d+)\]\]$/)?.[1];
-    if(id===undefined) return [];
-    const index=Number(id);
-    const total=message.inlinerolls?.[index]?.results?.total;
-    const dice=inline[index]??[];
-    return dice.filter(([sides])=>sides===20).map(([,face])=>({face,bonus:dice.length===1&&Number.isSafeInteger(total)?total-face:null}));
-  });
-  if (!linked.length) return;
+function templateFields(message) {
+  if (!message.rolltemplate || typeof message.content!=='string') return {};
+  return Object.fromEntries(Array.from(message.content.matchAll(/\{\{([a-z0-9]+)=(.*?)\}\}(?=\s*(?:\{\{|ammo=|charname=|$))/gs), match=>[match[1],match[2]]));
+}
+
+function inlineIndex(value) {
+  const index=value?.trim().match(/^\$\[\[(\d+)\]\]$/)?.[1];
+  return index===undefined?null:Number(index);
+}
+
+function pickRoll(linked, fields) {
+  const marked=modes.filter(mode=>fields[mode]==='1');
+  if(linked.length===1 && (!marked.length || marked[0]==='normal'))
+    return {roll:linked[0],mode:'normal'};
+  if(linked.length!==2 || marked.length!==1 || marked[0]==='normal') return null;
+  const [a,b]=linked;
+  const mode=marked[0];
+  return {roll:(mode==='advantage'?a.face>=b.face:a.face<=b.face)?a:b,mode};
+}
+
+function categorize(key, linked, picked, tally) {
+  if(!key||!linked.length) return;
   const bucket=tally.contexts[key];
   for(const roll of linked) add(bucket.raw,roll.face);
-  const marked=modes.filter(mode=>fields[mode]==='1');
-  let picked, mode;
-  if (linked.length===1 && (marked.length===0 || marked[0]==='normal')) {
-    [picked]=linked;
-    mode='normal';
-  } else if(linked.length===2 && marked.length===1) {
-    const [a,b]=linked;
-    [mode]=marked;
-    if(mode==='advantage') picked=a.face>=b.face?a:b;
-    if(mode==='disadvantage') picked=a.face<=b.face?a:b;
-  }
   if(!picked) return;
-  bucket.modes[mode][picked.face-1]++;
-  if(picked.bonus!==null){
-    add(bucket.bonus,picked.bonus);
-    if(picked.face<=10) add(bucket.lowBonus,picked.bonus);
+  const {roll,mode}=picked;
+  bucket.modes[mode][roll.face-1]++;
+  if(roll.bonus!==null) {
+    add(bucket.bonus,roll.bonus);
+    if(roll.face<=10) add(bucket.lowBonus,roll.bonus);
+  }
+}
+
+function oneD20Total(dice, total) {
+  const d20=dice.filter(([sides])=>sides===20);
+  if(!Number.isFinite(total) || !d20.length) return null;
+  if(d20.length===1 && !d20[0][2]) return total;
+  // Roll20 can record one kept D20 plus explicitly dropped alternatives
+  // in a single expression. Its total belongs to the kept die.
+  return d20.filter(([, , dropped])=>!dropped).length===1?total:null;
+}
+
+function sheetExtras(fields, inline) {
+  const value=(fields.globalattack || fields.global || '').trim();
+  if(!value) return 0;
+  const index=inlineIndex(value);
+  if(index!==null) return Number.isFinite(inline[index]?.total)?inline[index].total:null;
+  return /^[+-]?\d+(?:\.\d+)?$/.test(value)?Number(value):null;
+}
+
+function recordD20Totals(message, inline, direct, tally) {
+  const fields=templateFields(message);
+  const indices=[...new Set(['r1','r2'].map(field=>inlineIndex(fields[field])).filter(index=>index!==null))];
+  const linked=indices.flatMap(index=>{
+    const {dice,total}=inline[index]??{dice:[]};
+    const recorded=oneD20Total(dice,total);
+    return dice.filter(([sides])=>sides===20).map(([,face,dropped])=>({
+      face, dropped, total:dropped?null:recorded, bonus:dice.length===1&&Number.isSafeInteger(total)?total-face:null,
+    }));
+  });
+  const picked=pickRoll(linked,fields);
+  categorize(identifyContext(message.rolltemplate,fields.rname),linked,picked,tally);
+
+  function log(mode,total) {
+    if(Number.isFinite(total)) tally.d20Totals[mode][total]=(tally.d20Totals[mode][total]??0)+1;
+  }
+  if(linked.length) {
+    const extras=sheetExtras(fields,inline);
+    if(extras!==null) {
+      const usable=linked.filter(roll=>roll.total!==null);
+      for(const roll of usable) log('every',roll.total+extras);
+      if(picked?.roll.total!=null) log('kept',picked.roll.total+extras);
+      else if(usable.length===1 && linked.length>1 && linked.every(roll=>roll.dropped||roll===usable[0]))
+        log('kept',usable[0].total+extras);
+    }
+  }
+  for(const [index,entry] of inline.entries()) {
+    if(indices.includes(index)) continue;
+    const total=oneD20Total(entry.dice,entry.total);
+    log('kept',total);
+    log('every',total);
+  }
+  if(direct) {
+    const total=oneD20Total(direct.dice,direct.total);
+    log('kept',total);
+    log('every',total);
   }
 }
 
@@ -113,11 +168,17 @@ export function parseArchive(html) {
   for (const message of messages) {
     const id=message.playerid;
     if(!id || id==='API' || gmAccounts.has(id)) continue;
-    const direct=['rollresult','gmrollresult'].includes(message.original_type ?? message.type);
-    const inline=Array.isArray(message.inlinerolls) ? message.inlinerolls.map(roll=>readDice(roll?.results)) : [];
-    const faces=inline.flat();
-    if(direct && typeof message.content==='string') {
-      try { faces.push(...readDice(JSON.parse(message.content))); } catch { /* Older logs may contain unstructured roll text. */ }
+    const isDirect=['rollresult','gmrollresult'].includes(message.original_type ?? message.type);
+    const inline=Array.isArray(message.inlinerolls)
+      ? message.inlinerolls.map(roll=>({dice:readDice(roll?.results),total:roll?.results?.total})) : [];
+    const faces=inline.flatMap(entry=>entry.dice);
+    let direct;
+    if(isDirect && typeof message.content==='string') {
+      try {
+        const result=JSON.parse(message.content);
+        direct={dice:readDice(result),total:result?.total};
+        for(const die of direct.dice) faces.push(die);
+      } catch { /* Older logs may contain unstructured roll text. */ }
     }
     if(!faces.length) continue;
     if(!accounts.has(id)) accounts.set(id,{tally:player(''),names:new Map()});
@@ -133,7 +194,7 @@ export function parseArchive(html) {
         if(day) add(tally.days[day]??=aggregate(),face);
       }
     }
-    categorize(message,inline,tally);
+    recordD20Totals(message,inline,direct,tally);
   }
   const players=[...accounts.values()].map(({tally,names},i)=>{
     tally.name=[...names].sort((a,b)=>b[1]-a[1])[0]?.[0] ?? `Player ${i+1}`;
@@ -158,10 +219,29 @@ export function readSnapshot(value) {
     if(!isCount(value.n)||!Number.isSafeInteger(value.total)) throw new Error('The scoreboard contains invalid bonus counts.');
     return {n:value.n,total:value.total};
   }
+  function readTotals(totals, faces) {
+    if(totals==null) return null;
+    if(typeof totals!=='object') throw new Error('The scoreboard contains invalid D20 totals.');
+    const entries=['kept','every'].map(mode=>{
+      const modeTotals=totals[mode];
+      if(!modeTotals || typeof modeTotals!=='object' || Array.isArray(modeTotals))
+        throw new Error('The scoreboard contains invalid D20 totals.');
+      const pairs=Object.entries(modeTotals);
+      if(pairs.some(([key,n])=>!Number.isFinite(Number(key))||String(Number(key))!==key||!isCount(n)||n===0))
+        throw new Error('The scoreboard contains invalid D20 total counts.');
+      if(sum(pairs.map(([,n])=>n))>faces) throw new Error('The scoreboard’s D20 total counts do not match.');
+      return [mode,Object.fromEntries(pairs)];
+    });
+    const countsByMode=Object.fromEntries(entries);
+    if(Object.entries(countsByMode.kept).some(([total,n])=>n>(countsByMode.every[total]??0)))
+      throw new Error('The scoreboard’s kept D20 totals do not match.');
+    return countsByMode;
+  }
   const players=value.players.map(p=>{
     if(typeof p?.name!=='string'||!p.name.trim()||!histogram(p.d20)) throw new Error('The scoreboard contains invalid player records.');
     const clean=player(p.name.trim().slice(0,80));
     clean.d20=p.d20;
+    clean.d20Totals=readTotals(p.d20Totals,sum(p.d20));
     for(const [key,entry] of Object.entries(p.dice??{})) {
       const sides=Number(key);
       if(!/^\d+$/.test(key)||!isCount(sides)) throw new Error('The scoreboard contains an invalid die.');
