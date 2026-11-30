@@ -80,61 +80,50 @@ function renderScorecards() {
   }).join('');
 }
 
-function renderD20Totals() {
+function averagePanels(panels, floor, unit) {
+  const {players}=state.data;
+  const values=panels.flatMap(panel=>panel.values).filter(value=>value!==null);
+  const lower=Math.min(0,Math.floor(Math.min(...values)/unit)*unit);
+  const upper=Math.max(floor,Math.ceil(Math.max(...values)/unit)*unit);
+  const scale=value=>(value-lower)/(upper-lower)*100;
+  const ticks=Array.from({length:5},(_,i)=>number.format(lower+i*(upper-lower)/4));
+  return panels.map(({title,values})=>`<figure class="average-panel">
+    <figcaption>${title}</figcaption>
+    <ul class="average-rows">${values.map((mean,i)=>{
+      const bar=mean===null?'':`<span class="average-bar" style="--start:${scale(Math.min(0,mean))}%;--width:${Math.abs(scale(mean)-scale(0))}%;--series:${color(i)}"></span>`;
+      return `<li><div class="average-label"><span>${escape(players[i].name)}</span>
+        <strong>${mean===null?'—':format(mean)}</strong></div>
+        <div class="average-track" aria-hidden="true" style="--zero:${scale(0)}%">${bar}</div></li>`;
+    }).join('')}</ul>
+    <div class="average-scale" aria-hidden="true">${ticks.map(tick=>`<span>${tick}</span>`).join('')}</div>
+  </figure>`).join('');
+}
+
+function renderD20Averages() {
   const {players}=state.data;
   const mode=id('totals-mode').value;
-  const histograms=players.map(player=>player.d20Totals?.[mode]??{});
-  const observed=[...new Set(histograms.flatMap(histogram=>Object.keys(histogram).map(Number)))].sort((a,b)=>a-b);
-  id('totals-mode-label').hidden=!players.some(player=>player.d20Totals);
-  id('totals-details').hidden=!observed.length;
-  id('totals-legend').innerHTML='';
+  const rows=players.map((player,i)=>({player,i,rolls:player.d20Comparison[mode]}));
+  const hasData=rows.some(({rolls})=>rolls?.n);
+  const requiresImport=rows.some(({player,rolls})=>!rolls&&player.dice[20]?.n);
+  id('totals-mode-label').hidden=!players.some(player=>Object.values(player.d20Comparison).some(Boolean));
   id('totals-note').textContent='';
-  if(!observed.length) {
-    id('totals-chart').innerHTML='<p class="chart-note">'+(players.some(player=>player.d20Totals)
-      ?'No D20 totals could be identified for this view.'
-      :'Reimport the Roll20 HTML to add D20 totals to this saved scoreboard.')+'</p>';
+  if(!hasData) {
+    id('totals-chart').innerHTML='<p class="chart-note">'+(requiresImport
+      ?'Reimport the Roll20 HTML to calculate these averages.'
+      :'No D20 rolls with a recorded total were found for this view.')+'</p>';
     return;
   }
 
-  const low=observed[0], high=observed.at(-1);
-  const values=observed.every(Number.isSafeInteger) && high-low<=42
-    ? Array.from({length:high-low+1},(_,i)=>low+i) : observed;
-  const maxCount=histograms.reduce((top,histogram)=>Math.max(top,...Object.values(histogram)),1);
-  const step=maxCount>20?Math.ceil(maxCount/20)*5:Math.ceil(maxCount/4);
-  const axis=Array.from({length:5},(_,i)=>(4-i)*step);
-  const groups=values.map(total=>`<div class="group">${histograms.map((histogram,i)=>{
-    const count=histogram[total]??0;
-    const label=escape(`${players[i].name} · Total ${total} · ${count} ${count===1?'roll':'rolls'}`);
-    return `<span class="bar" title="${label}" style="--height:${count/axis[0]*100}%;--series:${color(i)}"></span>`;
-  }).join('')}</div>`).join('');
-  id('totals-chart').innerHTML=`<p class="chart-note">Roll count</p>
-    <div class="plot-scroll"><div class="plot totals-plot" role="img"
-      aria-label="Grouped bar chart of D20 totals after modifiers. Counts for each total are in the table below."
-      style="--groups:${values.length};--bin-width:${Math.max(29,players.length*9)}px">
-      <div class="axis" aria-hidden="true">${axis.map(tick=>`<span>${number.format(tick)}</span>`).join('')}</div>
-      <div class="plot-body" aria-hidden="true">${groups}</div>
-      <div class="x-labels" aria-hidden="true">${values.map(total=>`<span>${number.format(total)}</span>`).join('')}</div>
-      <p class="chart-note totals-axis-name" aria-hidden="true">Roll total after modifiers</p>
-    </div></div>`;
-  id('totals-legend').innerHTML=players.map((player,i)=>{
-    const entries=Object.entries(histograms[i]);
-    const count=entries.reduce((n,[,frequency])=>n+frequency,0);
-    const total=entries.reduce((s,[value,frequency])=>s+Number(value)*frequency,0);
-    const caption=count?`${format(total/count)} avg · ${number.format(count)} rolls`:'No totals';
-    return `<span class="legend-item">${swatch(i)}<span>${escape(player.name)} <small>${caption}</small></span></span>`;
-  }).join('');
-  id('totals-table').innerHTML=table(['Roll total',...players.map(player=>player.name)],
-    observed.map(total=>[number.format(total),...histograms.map(histogram=>number.format(histogram[total]??0))]));
+  id('totals-chart').innerHTML=averagePanels(
+    [['D20 without modifiers','faceTotal'],['D20 with modifiers','modifiedTotal']].map(([title,key])=>({
+      title,values:rows.map(({rolls})=>rolls?.n?rolls[key]/rolls.n:null),
+    })),20,5);
 
-  const missing=players.reduce((count,player)=>{
-    const known=Object.values(player.d20Totals?.every??{}).reduce((n,frequency)=>n+frequency,0);
-    return count+(player.dice[20]?.n??0)-known;
-  },0);
-  const note=mode==='kept'
-    ?'Counts one identifiable kept result per roll, including advantage and disadvantage.'
-    :'Counts both dice on advantage and disadvantage when Roll20 records separate totals.';
-  id('totals-note').textContent=missing
-    ?`${note} ${number.format(missing)} D20 ${missing===1?'face has':'faces have'} no individual total in this archive.`:note;
+  const counts=rows.filter(({rolls})=>rolls?.n).map(({player,rolls})=>`${player.name} ${number.format(rolls.n)}`);
+  const omitted=players.reduce((n,player)=>n+(player.dice[20]?.n??0)-(player.d20Comparison.every?.n??0),0);
+  const missingNote=omitted?` ${number.format(omitted)} D20 ${omitted===1?'face has':'faces have'} no individual total in this archive.`:'';
+  const importNote=requiresImport?' Reimport the Roll20 HTML to fill in missing averages.':'';
+  id('totals-note').textContent=`Roll counts for both charts · ${counts.join(' · ')}.${missingNote}${importNote}`;
 }
 
 function renderContexts() {
@@ -146,7 +135,7 @@ function renderContexts() {
     })]));
 }
 
-function renderBonusAndDays() {
+function renderBonuses() {
   const {players}=state.data;
   const names=players.map(player=>player.name);
   const duringRoll=(tally)=>tally.n
@@ -156,8 +145,25 @@ function renderBonusAndDays() {
     [label+' · D20 1–10',...players.map(player=>duringRoll(player.contexts[key].lowBonus))]
   ]);
   id('bonus-table').innerHTML=table(['Mean bonus',...names],bonusRows);
+  const field=id('bonus-mode').value;
+  const panels=contexts.slice(0,3).map(([key,title])=>({
+    title, values:players.map(player=>{
+      const {n,total}=player.contexts[key][field];
+      return n?total/n:null;
+    }),
+  }));
+  id('bonus-chart').innerHTML=panels.some(panel=>panel.values.some(value=>value!==null))
+    ?averagePanels(panels,4,1):'<p class="chart-note">No sheet bonuses recorded for these rolls.</p>';
+}
 
-  const dateLabel=day=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'));
+const dateLabel=day=>longDate.format(new Date(day+'T00:00:00Z'));
+const longDate=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const shortDate=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+
+function renderDays() {
+  const {players}=state.data;
+  const names=players.map(player=>player.name);
+
   id('day-cards').innerHTML=players.map((player,i)=>{
     const days=Object.entries(player.days).filter(([,roll])=>roll.n).sort((a,b)=>a[1].total/a[1].n-b[1].total/b[1].n);
     const above=days.filter(([,roll])=>roll.total/roll.n>10.5).length;
@@ -171,6 +177,83 @@ function renderBonusAndDays() {
   id('day-table').innerHTML=days.length
     ?table(['Date',...names],days.map(day=>[dateLabel(day),...players.map(player=>averageCell(player.days[day]))]))
     :'<p>No dated D20 rolls were included in this scoreboard.</p>';
+  id('day-cards').hidden=!days.length;
+  id('day-plot').hidden=!days.length;
+  id('day-legend').hidden=!days.length;
+  id('day-no-data').hidden=Boolean(days.length);
+  id('day-legend').innerHTML=players.map((player,i)=>`<span class="legend-item">${swatch(i)}${escape(player.name)}</span>`).join('')+
+    '<span class="legend-item"><span class="fair-line"></span>Fair D20 mean 10.50</span>';
+  drawDayTrend();
+}
+
+function drawDayTrend() {
+  const canvas=id('day-trend');
+  const width=canvas.clientWidth, height=canvas.clientHeight;
+  if(!state.data||!width||!height) return;
+  const ratio=window.devicePixelRatio||1;
+  canvas.width=Math.round(width*ratio);
+  canvas.height=Math.round(height*ratio);
+  const ctx=canvas.getContext('2d');
+  ctx.scale(ratio,ratio);
+
+  const series=state.data.players.map(player=>Object.entries(player.days)
+    .filter(([,roll])=>roll.n).map(([day,roll])=>[Date.parse(day+'T00:00:00Z'),roll.total/roll.n])
+    .filter(([day])=>Number.isFinite(day)).sort((a,b)=>a[0]-b[0]));
+  const points=series.flat();
+  if(!points.length) return;
+  const first=Math.min(...points.map(([day])=>day)), last=Math.max(...points.map(([day])=>day));
+  const x0=35,x1=width-13,y0=13,y1=height-28;
+  const meanValues=points.map(([,mean])=>mean);
+  const low=Math.max(0,Math.floor((Math.min(10.5,...meanValues)-1)/2)*2);
+  const high=Math.min(20,Math.ceil((Math.max(10.5,...meanValues)+1)/2)*2);
+  const x=day=>first===last?(x0+x1)/2:x0+(day-first)/(last-first)*(x1-x0);
+  const y=mean=>y1-(mean-low)/(high-low)*(y1-y0);
+  const css=getComputedStyle(canvas);
+  const chartColor=token=>css.getPropertyValue(token).trim();
+  function rule(xa,ya,xb,yb) {
+    ctx.beginPath();
+    ctx.moveTo(xa,ya);
+    ctx.lineTo(xb,yb);
+    ctx.stroke();
+  }
+  ctx.font='12px system-ui';
+  ctx.fillStyle=chartColor('--muted');
+  ctx.strokeStyle=chartColor('--border');
+  ctx.textAlign='right';
+  ctx.textBaseline='middle';
+  for(let i=0;i<=4;i++) {
+    const tick=low+(high-low)*i/4;
+    ctx.fillText(number.format(tick),x0-8,y(tick));
+    rule(x0,y(tick),x1,y(tick));
+  }
+
+  ctx.strokeStyle=chartColor('--muted');
+  ctx.setLineDash([4,4]);
+  rule(x0,y(10.5),x1,y(10.5));
+  ctx.setLineDash([]);
+  ctx.textBaseline='top';
+  const ticks=first===last?1:width<570?3:5;
+  for(let i=0;i<ticks;i++) {
+    const time=first+(last-first)*i/Math.max(1,ticks-1);
+    ctx.textAlign=ticks===1?'center':i===0?'left':i===ticks-1?'right':'center';
+    ctx.fillText(shortDate.format(time),x(time),y1+8);
+  }
+  series.forEach((values,i)=>{
+    if(!values.length) return;
+    ctx.strokeStyle=color(i);
+    ctx.fillStyle=color(i);
+    ctx.lineWidth=1.7;
+    ctx.setLineDash(i%3===1?[7,3]:i%3===2?[2,3]:[]);
+    ctx.beginPath();
+    values.forEach(([day,mean],j)=>j?ctx.lineTo(x(day),y(mean)):ctx.moveTo(x(day),y(mean)));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for(const [day,mean] of values) {
+      ctx.beginPath();
+      ctx.arc(x(day),y(mean),2.7,0,2*Math.PI);
+      ctx.fill();
+    }
+  });
 }
 
 function renderTests() {
@@ -216,14 +299,16 @@ function setData(data) {
     state.tab='all';
     state.metric='kept';
     id('metric').value='kept';
-    id('totals-mode').value='kept';
+    id('totals-mode').value='every';
+    id('bonus-mode').value='bonus';
     return;
   }
   renderDice();
   renderScorecards();
-  renderD20Totals();
+  renderD20Averages();
   renderContexts();
-  renderBonusAndDays();
+  renderBonuses();
+  renderDays();
   renderTests();
   testWorker.postMessage({players:data.players,request:state.revision});
 }
@@ -292,7 +377,9 @@ id('metric').addEventListener('change',event=>{
   renderScorecards();
 });
 
-id('totals-mode').addEventListener('change',renderD20Totals);
+id('totals-mode').addEventListener('change',renderD20Averages);
+id('bonus-mode').addEventListener('change',renderBonuses);
+new ResizeObserver(drawDayTrend).observe(id('day-trend'));
 
 id('export').addEventListener('click',()=>{
   const blob=new Blob([JSON.stringify(state.data,null,2)+'\n'],{type:'application/json'});

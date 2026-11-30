@@ -139,11 +139,21 @@ footer button{margin-top:7px}
 .day-cards{margin-top:19px}
 .day-cards .score-meta{margin-top:6px}
 .day-cards strong{color:var(--ink)}
+.average-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;margin-top:19px}
+.average-panel{margin:0;padding:17px 18px;background:var(--panel2);border:1px solid var(--border);border-radius:13px}
+.average-panel figcaption{font:normal 1.42rem/1.2 var(--serif);letter-spacing:-.025em}
+.average-rows{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:11px}
+.average-label{display:flex;justify-content:space-between;gap:12px;font-size:.89rem;margin-bottom:4px}
+.average-label strong,.average-scale{font-variant-numeric:tabular-nums}
+.average-track{height:13px;position:relative;border-radius:4px;background:#1a1726}
+.average-track::after{content:'';position:absolute;left:var(--zero);height:100%;width:1px;background:#74678278}
+.average-bar{position:absolute;top:0;bottom:0;left:var(--start);width:var(--width);border-radius:4px;background:var(--series)}
+.average-scale{display:flex;justify-content:space-between;margin-top:6px;font-size:.72rem;color:var(--muted)}
+#totals-note{margin-top:10px}
 
-.totals-legend{justify-content:flex-start;margin-top:18px}
-.totals-legend small{display:block;color:var(--muted);font-size:.76rem}
-.totals-plot{--plot-height:200px;min-width:calc(42px + var(--groups)*var(--bin-width));margin-top:7px}
-.totals-plot .group{gap:2px;padding:0 2px}
-.totals-plot .bar{width:min(25%,22px);border-radius:3px 3px 0 0}
-.totals-plot .x-labels{font-weight:600;font-size:.75rem}
-.totals-axis-name{grid-column:2;text-align:center;margin:6px 0}
+.bonus-charts{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.day-legend{justify-content:flex-start;margin-top:17px}
+.fair-line{width:18px;border-top:1px dashed var(--muted)}
+.day-plot{margin:10px 0 0}
+#day-trend{display:block;width:100%;height:208px}
+#day-no-data{margin-top:15px}

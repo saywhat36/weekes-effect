@@ -11,7 +11,9 @@ const aggregate = () => ({n:0, total:0});
 const counts = () => Array(20).fill(0);
 const context = () => ({raw:aggregate(), modes:Object.fromEntries(modes.map(mode => [mode,counts()])),
   bonus:aggregate(), lowBonus:aggregate()});
-const player = name => ({name, dice:{}, d20:counts(), d20Totals:{kept:{}, every:{}}, days:{},
+const d20Comparison = () => ({n:0, faceTotal:0, modifiedTotal:0});
+const player = name => ({name, dice:{}, d20:counts(),
+  d20Comparison:{kept:d20Comparison(), every:d20Comparison()}, days:{},
   contexts:Object.fromEntries(contexts.map(([key])=>[key,context()]))});
 const add = (bucket, face) => { bucket.n++; bucket.total += face; };
 const sum = list => list.reduce((a,b)=>a+b,0);
@@ -100,13 +102,12 @@ function categorize(key, linked, picked, tally) {
   }
 }
 
-function oneD20Total(dice, total) {
-  const d20=dice.filter(([sides])=>sides===20);
-  if(!Number.isFinite(total) || !d20.length) return null;
-  if(d20.length===1 && !d20[0][2]) return total;
-  // Roll20 can record one kept D20 plus explicitly dropped alternatives
-  // in a single expression. Its total belongs to the kept die.
-  return d20.filter(([, , dropped])=>!dropped).length===1?total:null;
+function recordedD20(dice, total) {
+  if(!Number.isFinite(total)) return null;
+  // A single kept die can have an explicitly dropped alternative in
+  // the same expression. The recorded total belongs to the kept die.
+  const kept=dice.filter(([sides, , dropped])=>sides===20&&!dropped);
+  return kept.length===1?{face:kept[0][1],total}:null;
 }
 
 function sheetExtras(fields, inline) {
@@ -117,42 +118,45 @@ function sheetExtras(fields, inline) {
   return /^[+-]?\d+(?:\.\d+)?$/.test(value)?Number(value):null;
 }
 
-function recordD20Totals(message, inline, direct, tally) {
+function recordD20Comparison(message, inline, direct, tally) {
   const fields=templateFields(message);
   const indices=[...new Set(['r1','r2'].map(field=>inlineIndex(fields[field])).filter(index=>index!==null))];
   const linked=indices.flatMap(index=>{
     const {dice,total}=inline[index]??{dice:[]};
-    const recorded=oneD20Total(dice,total);
+    const recorded=recordedD20(dice,total);
     return dice.filter(([sides])=>sides===20).map(([,face,dropped])=>({
-      face, dropped, total:dropped?null:recorded, bonus:dice.length===1&&Number.isSafeInteger(total)?total-face:null,
+      face, dropped, total:dropped?null:recorded?.total??null, bonus:dice.length===1&&Number.isSafeInteger(total)?total-face:null,
     }));
   });
   const picked=pickRoll(linked,fields);
   categorize(identifyContext(message.rolltemplate,fields.rname),linked,picked,tally);
 
-  function log(mode,total) {
-    if(Number.isFinite(total)) tally.d20Totals[mode][total]=(tally.d20Totals[mode][total]??0)+1;
+  function log(mode, roll, extras=0) {
+    const total=roll.total+extras;
+    if(roll.total===null||!Number.isFinite(total)) return;
+    const bucket=tally.d20Comparison[mode];
+    bucket.n++;
+    bucket.faceTotal+=roll.face;
+    bucket.modifiedTotal+=total;
   }
   if(linked.length) {
     const extras=sheetExtras(fields,inline);
     if(extras!==null) {
       const usable=linked.filter(roll=>roll.total!==null);
-      for(const roll of usable) log('every',roll.total+extras);
-      if(picked?.roll.total!=null) log('kept',picked.roll.total+extras);
+      for(const roll of usable) log('every',roll,extras);
+      if(picked?.roll.total!=null) log('kept',picked.roll,extras);
       else if(usable.length===1 && linked.length>1 && linked.every(roll=>roll.dropped||roll===usable[0]))
-        log('kept',usable[0].total+extras);
+        log('kept',usable[0],extras);
     }
   }
-  for(const [index,entry] of inline.entries()) {
-    if(indices.includes(index)) continue;
-    const total=oneD20Total(entry.dice,entry.total);
-    log('kept',total);
-    log('every',total);
-  }
-  if(direct) {
-    const total=oneD20Total(direct.dice,direct.total);
-    log('kept',total);
-    log('every',total);
+  const otherRolls=inline.filter((_,index)=>!indices.includes(index));
+  if(direct) otherRolls.push(direct);
+  for(const {dice,total} of otherRolls) {
+    const roll=recordedD20(dice,total);
+    if(roll) {
+      log('kept',roll);
+      log('every',roll);
+    }
   }
 }
 
@@ -194,7 +198,7 @@ export function parseArchive(html) {
         if(day) add(tally.days[day]??=aggregate(),face);
       }
     }
-    recordD20Totals(message,inline,direct,tally);
+    recordD20Comparison(message,inline,direct,tally);
   }
   const players=[...accounts.values()].map(({tally,names},i)=>{
     tally.name=[...names].sort((a,b)=>b[1]-a[1])[0]?.[0] ?? `Player ${i+1}`;
@@ -219,36 +223,47 @@ export function readSnapshot(value) {
     if(!isCount(value.n)||!Number.isSafeInteger(value.total)) throw new Error('The scoreboard contains invalid bonus counts.');
     return {n:value.n,total:value.total};
   }
-  function readTotals(totals, faces) {
-    if(totals==null) return null;
-    if(typeof totals!=='object') throw new Error('The scoreboard contains invalid D20 totals.');
-    const entries=['kept','every'].map(mode=>{
-      const modeTotals=totals[mode];
-      if(!modeTotals || typeof modeTotals!=='object' || Array.isArray(modeTotals))
-        throw new Error('The scoreboard contains invalid D20 totals.');
-      const pairs=Object.entries(modeTotals);
-      if(pairs.some(([key,n])=>!Number.isFinite(Number(key))||String(Number(key))!==key||!isCount(n)||n===0))
-        throw new Error('The scoreboard contains invalid D20 total counts.');
-      if(sum(pairs.map(([,n])=>n))>faces) throw new Error('The scoreboard’s D20 total counts do not match.');
-      return [mode,Object.fromEntries(pairs)];
-    });
-    const countsByMode=Object.fromEntries(entries);
-    if(Object.entries(countsByMode.kept).some(([total,n])=>n>(countsByMode.every[total]??0)))
-      throw new Error('The scoreboard’s kept D20 totals do not match.');
-    return countsByMode;
+  function readComparison(playerData) {
+    const faceCount=sum(playerData.d20);
+    function readBucket(bucket) {
+      if(bucket==null) return null;
+      const {n,faceTotal,modifiedTotal}=bucket;
+      if(!isCount(n)||n>faceCount||!isCount(faceTotal)||faceTotal<n||faceTotal>20*n||
+        !Number.isFinite(modifiedTotal)||(!n&&modifiedTotal!==0))
+        throw new Error('The scoreboard contains invalid D20 comparison averages.');
+      return {n,faceTotal,modifiedTotal};
+    }
+
+    if(playerData.d20Comparison) {
+      const kept=readBucket(playerData.d20Comparison.kept);
+      const every=readBucket(playerData.d20Comparison.every);
+      if(kept&&(!every||kept.n>every.n))
+        throw new Error('The scoreboard’s D20 comparison counts do not match.');
+      return {kept,every};
+    }
+
+    // Older exports saved a frequency table for modified totals. The raw
+    // histogram supplies a paired average only if all faces had totals.
+    const entries=Object.entries(playerData.d20Totals?.every??{});
+    const valid=entries.every(([total,n])=>String(Number(total))===total&&Number.isFinite(Number(total))&&isCount(n)&&n>0);
+    if(valid&&faceCount>0&&sum(entries.map(([,n])=>n))===faceCount) {
+      const modifiedTotal=sum(entries.map(([total,n])=>Number(total)*n));
+      if(Number.isFinite(modifiedTotal)) return {kept:null,every:{n:faceCount,faceTotal:faceSum(playerData.d20),modifiedTotal}};
+    }
+    return {kept:null,every:null};
   }
   const players=value.players.map(p=>{
     if(typeof p?.name!=='string'||!p.name.trim()||!histogram(p.d20)) throw new Error('The scoreboard contains invalid player records.');
     const clean=player(p.name.trim().slice(0,80));
     clean.d20=p.d20;
-    clean.d20Totals=readTotals(p.d20Totals,sum(p.d20));
+    clean.d20Comparison=readComparison(p);
     for(const [key,entry] of Object.entries(p.dice??{})) {
       const sides=Number(key);
       if(!/^\d+$/.test(key)||!isCount(sides)) throw new Error('The scoreboard contains an invalid die.');
       clean.dice[sides]=readAggregate(entry,sides);
     }
     for(const [day,entry] of Object.entries(p.days??{})) {
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day+'T00:00:00Z'))) continue;
       clean.days[day]=readAggregate(entry,20);
     }
     if((clean.dice[20]?.n??0)!==sum(p.d20) || (clean.dice[20]?.total??0)!==faceSum(p.d20))
