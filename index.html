@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare your Roll20 party's dice by die size, attacks, saves, and ability checks.">
+  <meta name="theme-color" content="#151321">
+  <title>The Weekes Effect · Roll20 dice tracker</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+<header class="header">
+  <div class="wrap nav">
+    <a class="brand" href="#top"><span class="brand-die" aria-hidden="true">20</span> Weekes Effect</a>
+    <nav aria-label="Dashboard sections">
+      <a href="#averages">Party averages</a>
+      <a href="#scorecard">D20 scorecard</a>
+      <a href="#method">Methods</a>
+    </nav>
+  </div>
+</header>
+<main id="top" class="wrap">
+  <section class="hero" aria-labelledby="title">
+    <div>
+      <p class="eyebrow">A Roll20 dice tracker</p>
+      <h1 id="title">The Weekes <em>Effect.</em></h1>
+      <p class="subtitle">Is Fargrim cursed? Compare what the party actually rolled, die by die.</p>
+      <p id="source" class="source" aria-live="polite">Showing fictional example data</p>
+    </div>
+    <div id="dropzone" class="import">
+      <span class="import-icon" aria-hidden="true">⇧</span>
+      <div class="import-copy">
+        <h2>Import an archive</h2>
+        <p>Drop a Roll20 chat archive here.</p>
+        <div class="import-actions">
+          <button id="choose" type="button" class="button primary">Choose HTML file</button>
+          <input id="file" type="file" accept=".html,.htm,.json" hidden>
+          <button id="export" type="button" class="button text" hidden>Export scoreboard</button>
+        </div>
+        <p class="privacy">The HTML stays in your browser.</p>
+      </div>
+    </div>
+    <p id="notice" class="notice" role="status" hidden></p>
+  </section>
+
+  <section id="averages" class="panel" aria-labelledby="average-title">
+    <div class="section-head">
+      <div>
+        <h2 id="average-title">Party averages by die</h2>
+        <p>Average face value before any bonuses.</p>
+      </div>
+      <div id="legend" class="legend" aria-label="Players"></div>
+    </div>
+    <div id="chart" class="chart"></div>
+    <details id="dice-details" class="details">
+      <summary>Every die and roll count</summary>
+      <div id="dice-table" class="table-wrap"></div>
+    </details>
+  </section>
+
+  <section id="scorecard" class="panel" aria-labelledby="d20-title">
+    <div class="section-head">
+      <div>
+        <h2 id="d20-title">D20 scorecard</h2>
+        <p id="score-subtitle">All D20 faces, including both dice on advantage or disadvantage.</p>
+      </div>
+      <span id="basis" class="basis">Fair D20 mean <strong>10.50</strong></span>
+    </div>
+    <div class="score-controls">
+      <div id="tabs" class="tabs" role="group" aria-label="D20 roll type">
+        <button type="button" data-tab="all" aria-pressed="true">All D20s</button>
+        <button type="button" data-tab="attack" aria-pressed="false">Attacks</button>
+        <button type="button" data-tab="save" aria-pressed="false">Saves</button>
+        <button type="button" data-tab="check" aria-pressed="false">Ability checks</button>
+        <button type="button" data-tab="initiative" aria-pressed="false">Initiative</button>
+      </div>
+      <label id="metric-wrap" class="metric" hidden>Faces <select id="metric">
+        <option value="kept">Kept</option><option value="raw">All rolled</option>
+      </select></label>
+    </div>
+    <div id="cards" class="scorecards"></div>
+    <details class="details">
+      <summary>Attacks, saves and checks side by side</summary>
+      <div id="contexts-table" class="table-wrap"></div>
+    </details>
+    <details class="details">
+      <summary>Statistical comparisons</summary>
+      <div id="tests" class="table-wrap"></div>
+    </details>
+  </section>
+
+  <section class="panel" aria-labelledby="bonus-title">
+    <div class="section-head">
+      <div>
+        <h2 id="bonus-title">How much do bonuses help?</h2>
+        <p>Average sheet bonus on kept D20 rolls, including when the die comes up 1–10.</p>
+      </div>
+    </div>
+    <div id="bonus-table" class="table-wrap"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="days-title">
+    <div class="section-head">
+      <div>
+        <h2 id="days-title">The good nights and the bad</h2>
+        <p>Average raw D20 by recorded date, grouped in UK time.</p>
+      </div>
+    </div>
+    <div id="day-cards" class="scorecards day-cards"></div>
+    <details class="details">
+      <summary>See all dates</summary>
+      <div id="day-table" class="table-wrap"></div>
+    </details>
+  </section>
+
+  <footer id="method">
+    <details class="details">
+      <summary>How rolls are counted</summary>
+      <p>The dashboard groups rolls by Roll20 player account and labels each account with its most frequent roll display name. It skips accounts marked as GM. Die averages count individual faces. D20 categories come from supported D&amp;D 5e sheet labels, with initiative counted separately. Kept faces follow the sheet’s recorded advantage or disadvantage. Unclassified rolls still count in the overall averages.</p>
+      <p>The fair benchmark for kept faces accounts for each player’s mix of normal rolls, advantage and disadvantage. One-sided tests against fair dice look for low averages. Player comparisons use 25,000 two-sided permutations within the same roll mode. Holm correction accounts for multiple comparisons. The sheet bonus is the recorded inline total minus the kept face. Faces alone can’t establish success rates or story stakes.</p>
+      <p>Exported scoreboards contain display names, aggregate rolls, and aggregate D20 results by date. To share a scoreboard on GitHub Pages, add the downloaded <code>stats.json</code> beside <code>index.html</code>. The next HTML import replaces the previous local scoreboard.</p>
+    </details>
+    <button id="clear" type="button" class="button text" hidden>Clear local data</button>
+  </footer>
+</main>
+</body>
+</html>
