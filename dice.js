@@ -269,37 +269,3 @@ export function compareContexts(a,b,trials=25000) {
   }
   return (extreme+1)/(trials+1);
 }
-
-export function demoScoreboard() {
-  const random=randomGenerator(8133027);
-  const roll=sides=>1+Math.floor(random()*sides);
-  const players=['Bram Stonehand','Mira Vale','Rowan Grey'].map((name,i)=>{
-    const p=player(name);
-    for(const [sides,n] of [[4,20+i*7],[6,38+i*7],[8,24+i*8],[10,17+i*2],[12,6+i],[100,i]]) {
-      if(n) {
-        p.dice[sides]=aggregate();
-        for(let j=0;j<n;j++) add(p.dice[sides],roll(sides));
-      }
-    }
-    p.dice[20]=aggregate();
-    for(const [key,n] of [['attack',74-i*6],['save',16+i*3],['check',87+i*6],['initiative',9+i]]) {
-      for(let j=0;j<n;j++){
-        const first=roll(20);
-        const mode=j%11===0 ? 'disadvantage' : j%(8-i*2)===0 ? 'advantage' : 'normal';
-        const faces=mode==='normal'?[first]:[first,roll(20)];
-        for(const face of faces){
-          add(p.dice[20],face); add(p.contexts[key].raw,face); p.d20[face-1]++;
-        }
-        const used=mode==='advantage'?Math.max(...faces):Math.min(...faces);
-        const bonus=(1+i+(j%5))* (key==='attack'?2:1);
-        add(p.contexts[key].bonus,bonus);
-        if(used<=10) add(p.contexts[key].lowBonus,bonus);
-        const day=`2026-10-${String(1+Math.floor(j/7)).padStart(2,'0')}`;
-        for(const face of faces) add(p.days[day]??=aggregate(),face);
-        p.contexts[key].modes[mode][used-1]++;
-      }
-    }
-    return p;
-  });
-  return {version:1,players};
-}

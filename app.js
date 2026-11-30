@@ -1,4 +1,4 @@
-import {contexts, demoScoreboard, parseArchive, readSnapshot, standardDice, summarizeContext} from './dice.js';
+import {contexts, parseArchive, readSnapshot, standardDice, summarizeContext} from './dice.js';
 
 const id=name=>document.getElementById(name);
 const colors=['#be9afa','#d0ed83','#ffb88c','#96dff3','#f097c1','#b8b0ff'];
@@ -9,8 +9,7 @@ const format=value=>average.format(value);
 const fmtP=p=>p==null?'—':p<0.001?'< 0.001':p.toFixed(3);
 const escape=value=>String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const storageKey='weekes-scoreboard-v1';
-const demo=demoScoreboard();
-const state={data:demo,shared:null,source:'demo',tab:'all',metric:'kept',revision:0,stats:null};
+const state={data:null,tab:'all',metric:'kept',revision:0,stats:null};
 const testWorker=new Worker(new URL('./stats-worker.js',import.meta.url),{type:'module'});
 
 function swatch(i) {
@@ -143,19 +142,25 @@ function renderTests() {
     ${pairRows.length?table(['Player comparison','Raw p','Adjusted p'],pairRows):''}`;
 }
 
-function setData(data,source) {
+function setData(data) {
   state.data=data;
-  state.source=source;
   state.stats=null;
   state.revision++;
-  id('source').dataset.state=source;
-  id('source').textContent={
-    demo:'Showing fictional example data',
-    local:`${data.players.length} players · Imported on this device`,
-    shared:`${data.players.length} players · Published scoreboard`
-  }[source];
-  id('export').hidden=source==='demo';
-  id('clear').hidden=source!=='local';
+  const loaded=Boolean(data);
+  id('source').dataset.state=loaded?'local':'empty';
+  id('source').textContent=loaded
+    ? number.format(data.players.length)+' player'+(data.players.length===1?'':'s')+' · Imported on this device'
+    : 'No archive loaded yet';
+  id('results').hidden=!loaded;
+  id('report-nav').hidden=!loaded;
+  id('import-guide').hidden=loaded;
+  id('export').hidden=!loaded;
+  if(!loaded) {
+    state.tab='all';
+    state.metric='kept';
+    id('metric').value='kept';
+    return;
+  }
   renderDice();
   renderScorecards();
   renderContexts();
@@ -165,11 +170,12 @@ function setData(data,source) {
 }
 
 testWorker.onmessage=event=>{
-  if(event.data.request!==state.revision) return;
+  if(!state.data||event.data.request!==state.revision) return;
   state.stats=event.data;
   renderTests();
 };
 testWorker.onerror=()=>{
+  if(!state.data) return;
   state.stats={error:true};
   renderTests();
 };
@@ -189,7 +195,7 @@ async function importFile(file) {
     const text=await file.text();
     const isSnapshot=/\.json$/i.test(file.name);
     const data=isSnapshot?readSnapshot(JSON.parse(text)):readSnapshot(parseArchive(text));
-    setData(data,'local');
+    setData(data);
     try { localStorage.setItem(storageKey,JSON.stringify(data)); } catch { /* Local persistence is optional. */ }
     status(`Imported ${number.format(data.players.length)} player${data.players.length===1?'':'s'}. Both charts are up to date.`);
   } catch (error) {
@@ -238,7 +244,7 @@ id('export').addEventListener('click',()=>{
 
 id('clear').addEventListener('click',()=>{
   try { localStorage.removeItem(storageKey); } catch { /* Storage can be unavailable. */ }
-  setData(state.shared??demo,state.shared?'shared':'demo');
+  setData(null);
   status('Local scoreboard cleared.');
 });
 
@@ -251,12 +257,4 @@ function loadLocal() {
   }
 }
 
-const local=loadLocal();
-setData(local??demo,local?'local':'demo');
-fetch(new URL('./stats.json',import.meta.url),{cache:'no-cache'}).then(async response=>{
-  if(!response.ok) return;
-  state.shared=readSnapshot(await response.json());
-  if(state.source==='demo') setData(state.shared,'shared');
-}).catch(error=>{
-  if(error instanceof SyntaxError || /scoreboard/i.test(error.message)) status('The published scoreboard could not be read.',true);
-});
+setData(loadLocal());

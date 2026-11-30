@@ -14,10 +14,10 @@ The importer supports embedded Roll20 roll data and the D&D 5e sheet templates u
 
 In the repository's **Settings → Pages**, set the source to **Deploy from a branch** and select **main** and **/(root)**. The project site is served at `https://saywhat36.github.io/weekes-effect/`.
 
-To share a scoreboard, import a campaign, choose **Export scoreboard**, and add the resulting `stats.json` beside `index.html`. The published file contains player display names, aggregated dice counts, and daily D20 summaries. It is public on GitHub Pages. Keep the original chat archive on your device.
+To share a scoreboard, import a campaign and choose **Export scoreboard**. The downloaded file contains player display names, aggregated dice counts, and daily D20 summaries. You or another player can drop it onto the dashboard to open those results.
 
 ## Local preview
 
 From this directory, run `python3 -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/`. Serving over HTTP enables JavaScript modules and the statistics worker.
 
-The initial dashboard displays fictional dice rolls until an archive is imported or a published scoreboard is available.
+The initial dashboard opens without players or charts. Results appear when you import an archive and are stored in your browser.
