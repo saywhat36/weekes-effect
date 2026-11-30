@@ -1,4 +1,4 @@
-import {compareContexts, contexts, holm, probabilityLow, summarizeContext} from './dice.js';
+import {compareContexts, contexts, holm, probabilityLow, summarizeContext} from './dice.js?v=2';
 
 self.onmessage=({data:{players,request}})=>{
   const tested=contexts.slice(0,3);

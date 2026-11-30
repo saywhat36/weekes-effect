@@ -1,4 +1,4 @@
-import {contexts, parseArchive, readSnapshot, standardDice, summarizeContext} from './dice.js';
+import {contexts, parseArchive, readSnapshot, standardDice, summarizeContext} from './dice.js?v=2';
 
 const id=name=>document.getElementById(name);
 const colors=['#be9afa','#d0ed83','#ffb88c','#96dff3','#f097c1','#b8b0ff'];
@@ -10,7 +10,7 @@ const fmtP=p=>p==null?'—':p<0.001?'< 0.001':p.toFixed(3);
 const escape=value=>String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const storageKey='weekes-scoreboard-v1';
 const state={data:null,tab:'all',metric:'kept',revision:0,stats:null};
-const testWorker=new Worker(new URL('./stats-worker.js',import.meta.url),{type:'module'});
+const testWorker=new Worker(new URL('./stats-worker.js?v=2',import.meta.url),{type:'module'});
 
 function swatch(i) {
   return `<span class="swatch" style="--series:${color(i)}" aria-hidden="true"></span>`;
