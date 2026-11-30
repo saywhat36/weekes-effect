@@ -61,8 +61,9 @@ h1 em{color:var(--bright);font-weight:400}
 .plot-scroll{overflow-x:auto;padding-top:4px}
 .plot{--plot-height:175px;position:relative;display:grid;grid-template-columns:29px minmax(0,1fr);
       min-width:365px;column-gap:10px}
-.axis{display:flex;height:var(--plot-height);flex-direction:column;justify-content:space-between;align-items:flex-end;
-  color:#aca4bc;font-size:.78rem;font-variant-numeric:tabular-nums;transform:translateY(-9px)}
+.axis{display:grid;height:var(--plot-height);grid-template-rows:repeat(4,1fr) 0;
+  justify-items:end;align-items:start;color:#aca4bc;font-size:.78rem;font-variant-numeric:tabular-nums}
+.axis span{transform:translateY(-50%)}
 .plot-body{height:var(--plot-height);display:grid;grid-template-columns:repeat(var(--groups),minmax(0,1fr));
   border-bottom:1px solid #60576f;
   background:repeating-linear-gradient(to bottom,var(--border) 0 1px,transparent 1px 25%)}
